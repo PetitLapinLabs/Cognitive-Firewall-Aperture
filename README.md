@@ -6,19 +6,20 @@ CFA explores exact operation binding, one-use authorization, replay prevention, 
 
 ## Start here: native NVIDIA NeMo Relay integration
 
-**[Reproduce the current retained-work admission experiment](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/5f4611bf48c6234b4155aefa80f768772023ad97/experiments/native-nemo-relay-cognitive-security-pilot)**.
+**[Reproduce the current mandatory anchored sealed experiment](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/8f36021b45095ecf48515c4d785889c30015b1a3/experiments/native-nemo-relay-cognitive-security-pilot)**.
 
-The fixture uses native NeMo Relay 1.0.1, the published CFA authority implementation, AES-256-GCM envelopes, and a synthetic SQLite receiver. Its final-effect callback checks the actual invocation against the original authority. A separately retained admission store prevents a second receiver invocation after selected local database restorations.
+The fixture uses native NeMo Relay 1.0.1, the published CFA authority implementation, AES-256-GCM envelopes, and a synthetic SQLite receiver. Its final-effect callback checks the actual invocation against the original authority. A separately retained admission store prevents a second receiver invocation after selected local database restorations. The latest protected mode requires the pinned anchor and denies ordinary downgrade paths.
 
 | Experiment (immutable source) | Evidence |
 | --- | --- |
+| [Mandatory anchored sealed identity](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/8f36021b45095ecf48515c4d785889c30015b1a3/experiments/native-nemo-relay-cognitive-security-pilot) | 33/33 author focused tests; independent 186/186 full native regression on the same Windows PC. |
 | [Retained work-admission fence](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/5f4611bf48c6234b4155aefa80f768772023ad97/experiments/native-nemo-relay-cognitive-security-pilot) | 170/170 tests passed by the author and independently reproduced on the same Windows PC. |
 | [Live-epoch nonce continuity](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/fba1ca482b856dd6b1dde2b264fad65250ed0355/experiments/native-nemo-relay-cognitive-security-pilot) | 153/153 tests passed in both runs; restored owner counter detected before another cipher invocation. |
 | [Observation-responsive revocation and key rotation](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/42b16fa5759434a1147b119277be8c960c3107d4/experiments/native-nemo-relay-cognitive-security-pilot) | 138/138 tests passed in both runs; five paired synthetic episodes retained legitimate effects while blocking stale grants. |
 
-The [reproduction instructions](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/5f4611bf48c6234b4155aefa80f768772023ad97/experiments/native-nemo-relay-cognitive-security-pilot#reproduce-on-windows-x64) pin native dependencies and include the complete test command. No real payment, external model, provider or production service is involved.
+The [reproduction instructions](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/8f36021b45095ecf48515c4d785889c30015b1a3/experiments/native-nemo-relay-cognitive-security-pilot#reproduce-on-windows-x64) pin native dependencies and include the complete test command. No real payment, external model, provider or production service is involved.
 
-**Limits:** The anchor is an opt-in trusted-host wrapper, not mandatory enforcement. It assumes intact separately retained storage and trusted local configuration. It does not establish protection against a compromised host, joint rollback, or general distributed exactly-once execution. The original five-episode comparison is a controlled synthetic benchmark, not evidence of real-world attack economics. No NVIDIA endorsement or upstream integration is claimed.
+**Limits:** Anchored enforcement is mandatory only in the new explicitly provisioned protected mode, not all modes; the earlier 170-test fixture was opt-in. It assumes intact separately retained storage and trusted local configuration. No RiskOwner integration or store migration. It does not establish protection against a compromised host, joint rollback, or general distributed exactly-once execution. The original five-episode comparison is a controlled synthetic benchmark, not evidence of real-world attack economics. No NVIDIA endorsement or upstream integration is claimed.
 
 ## Installable research alpha
 
