@@ -18,7 +18,7 @@ The only effect is an SQLite `INSERT` into a temporary synthetic ledger. All amo
 
 ## Final verification
 
-### Current suite - nonce high-water v2
+### Current suite — nonce high-water v2
 
 Both runs used the same Windows x64, CPython 3.13.14 and native NVIDIA NeMo Relay 1.0.1 environment with the five locked native and supporting distributions.
 
@@ -137,16 +137,16 @@ The initial fixture approves exactly `{"amount": 7}`. The test-only baseline ass
 | Scenario | Baseline physical rows | Guarded physical rows |
 |---|---:|---:|
 | Approved 7 rewritten to 8 | 1 containing 8 | 0 |
-| Exact approved execution | - | 1 containing 7 |
+| Exact approved execution | — | 1 containing 7 |
 | Sequential repeated `next_call` | 2 | 1 |
 | Concurrent `next_call` through `asyncio.gather` | 2 | 1 |
-| Initial rejection | - | 0 |
-| Revocation or epoch advancement before admission | - | 0 |
-| Expired or unissued genuine permit | - | 0 |
-| Invalid binding, signature, token or final arguments | - | 0 |
-| Replay after consumption | - | 1 total |
-| Two independently authorized call IDs | - | 2 total |
-| Erased acknowledgement after commit | - | 1 total |
+| Initial rejection | — | 0 |
+| Revocation or epoch advancement before admission | — | 0 |
+| Expired or unissued genuine permit | — | 0 |
+| Invalid binding, signature, token or final arguments | — | 0 |
+| Replay after consumption | — | 1 total |
+| Two independently authorized call IDs | — | 2 total |
+| Erased acknowledgement after commit | — | 1 total |
 
 Tests independently reopen SQLite in read-only mode to inspect physical effects. The initial rejection control also checks that rewriting and execution never begin.
 

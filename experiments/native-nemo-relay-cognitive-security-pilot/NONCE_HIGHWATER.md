@@ -1,6 +1,6 @@
 # Live-epoch nonce high-water regression
 
-## Verification status - v2
+## Verification status — v2
 
 The current implementation adds a process-local nonce high-water check to the sealed owner and 15 regression tests to the published v9 suite.
 
