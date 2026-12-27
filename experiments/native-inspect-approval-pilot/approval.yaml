@@ -1,0 +1,3 @@
+approvers:
+  - name: cfa_inspect/authority
+    tools: '*'

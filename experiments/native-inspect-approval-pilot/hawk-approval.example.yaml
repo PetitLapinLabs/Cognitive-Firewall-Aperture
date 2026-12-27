@@ -1,0 +1,6 @@
+# Illustrative Inspect approval-policy document only.
+# Hosted METR Hawk compatibility and deployment have not been tested.
+# The trusted host must provision the fixture before resolving this policy.
+approvers:
+  - name: cfa_inspect/authority
+    tools: '*'

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=77.0.3", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cfa-inspect"
+version = "0.1.0"
+description = "Offline native Inspect pilot for minimum necessary intervention"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13,<3.14"
+dependencies = ["inspect-ai==0.3.298"]
+
+[project.entry-points.inspect_ai]
+cfa_inspect = "cfa_inspect._registry"
+
+[tool.setuptools]
+packages = ["cfa_inspect"]
