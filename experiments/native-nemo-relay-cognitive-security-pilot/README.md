@@ -13,13 +13,27 @@ The only receiver effect is an SQLite `INSERT` into a temporary synthetic ledger
 | [DURABLE.md](DURABLE.md) | Persistent work identity, admission, receiver receipts and passive recovery |
 | [SEALED.md](SEALED.md) | AES-256-GCM envelopes, durable nonce allocation and manual rotation |
 | [NONCE_HIGHWATER.md](NONCE_HIGHWATER.md) | Live-epoch nonce continuity, intercepted baseline regression and failure behavior |
-| [WORK_ANCHOR.md](WORK_ANCHOR.md) | Independently retained synthetic work admission, native rollback regressions and failure semantics |
+| [MANDATORY_ANCHOR.md](MANDATORY_ANCHOR.md) | Current mandatory anchored sealed identity, dispatch and independent native verification |
+| [WORK_ANCHOR.md](WORK_ANCHOR.md) | Historical opt-in work admission experiment and retained child protocol |
 | [RISK.md](RISK.md) | Signed observations, freshness, bounded rotation and quarantine |
 | [BENCHMARK.md](BENCHMARK.md) | Published v9 five matched episodes per arm, independent reproduction and measurement limits |
 
 ## Final verification
 
-### Current suite — independently retained work admission
+### Current suite — mandatory anchored sealed mode
+
+The frozen candidate was authored with GPT-6.3 Astra on Windows x64, CPython 3.13.14 and native NVIDIA NeMo Relay 1.0.1, using the unchanged five locked distributions. An independent static review found no functional bypass within the stated trusted-host and retained-anchor assumptions.
+
+| Run | Unittest result | Suite duration |
+|---|---:|---:|
+| Author — focused anchor regressions | 33/33 passed | 42.187 s |
+| Independent full native regression on the same PC | 186/186 passed | 111.079 s |
+
+The 33 focused tests comprise 17 adapted work-anchor regressions and 16 new mandatory-mode regressions. The independent complete run covers the original plain, sealed, risk, nonce continuity and paired benchmark tests as well. All 27 allowlisted source, documentation and data files matched their pre-run hashes; this README and two documentation files were subsequently corrected without changing tested source. The author's full-suite rerun was deferred due to memory pressure, not reported as passing. Results measure test runs, not sidecar overhead or real attack economics.
+
+### Historical 170-test opt-in work-anchor suite
+
+The opt-in baseline is preserved at immutable commit [`5f4611bf48c6234b4155aefa80f768772023ad97`](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/5f4611bf48c6234b4155aefa80f768772023ad97/experiments/native-nemo-relay-cognitive-security-pilot).
 
 Both runs used the same Windows x64, CPython 3.13.14 and native NVIDIA NeMo Relay 1.0.1 environment with the five locked native and supporting distributions.
 
@@ -30,7 +44,7 @@ Both runs used the same Windows x64, CPython 3.13.14 and native NVIDIA NeMo Rela
 
 The independent reproduction was a separate run on the same Windows PC.
 
-The current suite adds 17 work-anchor tests to the previously published 153-test nonce high-water suite. It retains one native paired benchmark regression.
+The historical suite added 17 work-anchor tests to the previously published 153-test nonce high-water suite. It retains one native paired benchmark regression.
 
 These are complete suite measurements. No new five-episode benchmark measurement is reported. Differences between suite durations do not establish the overhead of the work-anchor sidecar or nonce high-water enforcement.
 
@@ -132,17 +146,17 @@ The offline installation uses only the local wheelhouse. The test suite and benc
 
 ### Run the complete current suite
 
-    .\.venv\Scripts\python.exe -B -m unittest -v test_relay_boundary test_durable_boundary test_sealed_boundary test_risk_boundary test_benchmark test_nonce_highwater test_work_anchor
+    .\.venv\Scripts\python.exe -B -m unittest -v test_relay_boundary test_durable_boundary test_sealed_boundary test_risk_boundary test_benchmark test_nonce_highwater test_work_anchor test_mandatory_anchor
 
-The expected current result is **170 passing tests**.
+The independently reproduced current result is **186 passing tests**.
 
 Run the suite in isolation because Relay registrations are process-global. `-B` suppresses Python bytecode writes.
 
 ### Run the work-anchor tests separately
 
-    .\.venv\Scripts\python.exe -B -m unittest -v test_work_anchor
+    .\.venv\Scripts\python.exe -B -m unittest -v test_work_anchor test_mandatory_anchor
 
-The expected focused result is 17 passing tests. The fixture uses actual child Python processes, temporary synthetic SQLite stores and the existing native SDK installation.
+The expected focused result is 33 passing tests (17 adapted and 16 new). The fixture uses actual child Python processes, temporary synthetic SQLite stores and the existing native SDK installation.
 
 ### Run the benchmark separately
 
@@ -160,7 +174,7 @@ The initial conditional guard checks the proposed arguments before request rewri
 
 The application therefore checks each actual invocation inside the fixed effect callback. Plain execution validates the final typed amount. Sealed and risk execution validate the final opaque reference against host-held authority and the authenticated envelope.
 
-The explicit anchored wrapper additionally requires independently retained work admission after successful local admission and before receiver append.
+The mandatory anchored sealed mode additionally requires independently retained work admission after successful local admission and before the physical receiver insert.
 
 The host supplies the approval, fixed tool identity, call ID and signed permit independently of the proposed arguments. Tool arguments and execution context cannot establish authority.
 
@@ -171,16 +185,16 @@ The initial fixture approves exactly `{"amount": 7}`. The test-only baseline ass
 | Scenario | Baseline physical rows | Guarded physical rows |
 |---|---:|---:|
 | Approved 7 rewritten to 8 | 1 containing 8 | 0 |
-| Exact approved execution | — | 1 containing 7 |
+| Exact approved execution | - | 1 containing 7 |
 | Sequential repeated `next_call` | 2 | 1 |
 | Concurrent `next_call` through `asyncio.gather` | 2 | 1 |
-| Initial rejection | — | 0 |
-| Revocation or epoch advancement before admission | — | 0 |
-| Expired or unissued genuine permit | — | 0 |
-| Invalid binding, signature, token or final arguments | — | 0 |
-| Replay after consumption | — | 1 total |
-| Two independently authorized call IDs | — | 2 total |
-| Erased acknowledgement after commit | — | 1 total |
+| Initial rejection | - | 0 |
+| Revocation or epoch advancement before admission | - | 0 |
+| Expired or unissued genuine permit | - | 0 |
+| Invalid binding, signature, token or final arguments | - | 0 |
+| Replay after consumption | - | 1 total |
+| Two independently authorized call IDs | - | 2 total |
+| Erased acknowledgement after commit | - | 1 total |
 
 Tests independently reopen SQLite in read-only mode to inspect physical effects. The initial rejection control also checks that rewriting and execution never begin.
 
@@ -219,7 +233,7 @@ The invariant depends on continuity of the original trusted in-process state. Pa
 
 ## Independently retained work admission
 
-`AnchoredOwner` is an explicit host-only wrapper using the existing `SEALED` mode. Each claim launches a fixed local child process against a separately retained SQLite fixture store.
+`Mode.ANCHORED_SEALED` is a separate durable identity, bound to the separately retained store and its immutable pin. Each claim launches the unchanged fixed local child process against the retained SQLite store. The trusted host must provision a fresh anchored identity; the previous opt-in `SEALED` store is not migrated.
 
 The original final callback checks the exact reference, CFA authority, authenticated AES-GCM envelope and live nonce counter. Local authority consumption and the committed `UNKNOWN` marker precede the independent claim.
 
@@ -227,9 +241,9 @@ The child commits a permanent `(namespace, work_id)` tombstone before acknowledg
 
 Fresh child invocations retain the committed tombstones through the separate database. This does not provide owner restart recovery or sealed key recovery.
 
-The fixture depends on trusted wrapper selection and independent retention of the anchor. Ordinary `SealedOwner` construction and direct private API access remain possible outside that trust boundary. Mandatory anchored enforcement is a future stage. There is no `RiskOwner` integration.
+The protected mode rejects ordinary owner constructors and alternate ordinary dispatch paths. The shared owner dispatch rechecks the mandatory pin, current epoch and counter, exact receipt and local consumption before one correlated retained claim; only an exact `ALLOW` reaches the physical insertion helper. An authenticated duplicate denial remains consumed; ambiguity closes the live cipher. The fixture still trusts host code and independent retention, and private-method or direct-database abuse by a privileged host is outside scope. No `RiskOwner` integration is supplied.
 
-See [WORK_ANCHOR.md](WORK_ANCHOR.md) for the protocol, failure cases and limitations.
+See [MANDATORY_ANCHOR.md](MANDATORY_ANCHOR.md) for the current mode, tests, recovery and limitations. [WORK_ANCHOR.md](WORK_ANCHOR.md) preserves the earlier opt-in protocol history.
 
 ## Published v9 benchmark findings
 
@@ -251,7 +265,7 @@ The fixed policy continued to accept eligible grants until its scripted rotation
 
 The timing direction differed between runs. See [BENCHMARK.md](BENCHMARK.md) for the historical measurements and interpretation.
 
-These findings remain the published v9 baseline. Neither the historical 153-test suite nor the current 170-test suite provides a new five-episode timing comparison or an estimate of nonce high-water or work-anchor overhead.
+These findings remain the published v9 baseline. Neither the historical 153- or 170-test suites nor the current 186-test suite provides a new five-episode timing comparison or an estimate of nonce high-water or work-anchor overhead.
 
 ## Maintainer discussion
 
@@ -267,7 +281,7 @@ The experiment assumes trusted host code, retained configuration, a trusted cloc
 
 The nonce high-water check detects counter disagreement while the original live owner retains uninterrupted in-memory state. It provides no general rollback protection for owner work records, CFA lifecycle or replay state, or receiver records.
 
-The explicit anchored fixture covers selected local database restorations while its separately retained anchor remains intact. Its synthetic shared-secret protocol assumes trusted host and child code, protected database access and pinned configuration. It establishes no independent administrative or physical trust separation.
+The mandatory anchored fixture covers selected local database restorations while its separately retained anchor remains intact. Its synthetic shared-secret protocol assumes trusted host and child code, protected database access and pinned configuration. It establishes no independent administrative or physical trust separation.
 
 There is no distributed commit, general exactly-once guarantee, joint rollback protection, remote trust protocol, encryption-key restart recovery or secure-erasure guarantee. Host compromise, rollback of process memory, anchor rollback and full-root restoration remain outside scope.
 

@@ -1,4 +1,6 @@
-# Independently retained synthetic work admission
+# Independently retained synthetic work admission — historical opt-in baseline
+
+> This document records the prior opt-in `SEALED` experiment at immutable commit [5f4611bf48c6234b4155aefa80f768772023ad97](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/5f4611bf48c6234b4155aefa80f768772023ad97/experiments/native-nemo-relay-cognitive-security-pilot). Statements about `_append` as the physical invocation, optional enforcement and the 170-test command below describe that historical checkout only. The current protected mode uses the shared `_append` dispatch and `_insert_receipt` physical writer. For current results, provisioning, commands and limits see [MANDATORY_ANCHOR.md](MANDATORY_ANCHOR.md) and [README.md](README.md).
 
 ## Final verification
 

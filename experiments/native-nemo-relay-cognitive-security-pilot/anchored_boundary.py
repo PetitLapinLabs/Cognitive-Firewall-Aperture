@@ -8,7 +8,7 @@ import work_anchor as anchor
 class AnchoredOwner(sealed.SealedOwner):
     """Trusted fixture host. Relay receives only the inherited ref callback."""
 
-    _MODE = durable.Mode.SEALED
+    _MODE = durable.Mode.ANCHORED_SEALED
 
     @classmethod
     def create(cls, config, *, anchor_config,
@@ -16,8 +16,9 @@ class AnchoredOwner(sealed.SealedOwner):
         if (
             cls is not AnchoredOwner
             or type(config) is not durable.Config
-            or config.mode is not durable.Mode.SEALED
+            or config.mode is not durable.Mode.ANCHORED_SEALED
             or type(anchor_config) is not anchor.AnchorConfig
+            or type(config.anchor_config) is not anchor.AnchorConfig
             or type(config.namespace) is not str
             or type(config.generation) is not str
             or config.namespace != anchor_config.namespace
@@ -28,54 +29,39 @@ class AnchoredOwner(sealed.SealedOwner):
             raise ValueError("incorrect anchored owner configuration")
 
         anchor.verify(anchor_config)
-        local = config.directory.resolve(strict=True)
-        retained = anchor_config.directory.resolve(strict=True)
-        if (
-            local == retained
-            or local in retained.parents
-            or retained in local.parents
-        ):
-            raise ValueError("independent fixture directories required")
+        if config.anchor_config != anchor_config:
+            raise ValueError("anchor pin mismatch")
 
-        self = super().create(config, attempt_limit=attempt_limit)
-        self._anchor_config = anchor_config
+        self = super()._create(config, attempt_limit=attempt_limit)
+        self._anchor_config = config.anchor_config
         return self
 
-    def _commit(self, grant, host, actual_args):
-        ref = sealed._reference(actual_args)
-        if ref is None:
+    def _dispatch(self, receipt, grant, host):
+        """Called only by the shared writer under the sealed host lock."""
+        owner = self._owner
+        owner_config = owner._config
+        if (
+            self._cipher is None
+            or owner_config.mode is not self._MODE
+            or self._anchor_config is not owner_config.anchor_config
+            or sealed.RECIPIENT != anchor.RECIPIENT
+            or not self._known(grant, host)
+        ):
             return False
 
-        with self._lock:
-            if (
-                self._cipher is None
-                or not self._known(grant, host)
-                or ref != grant.ref
-            ):
-                return False
-
-            # Keep the existing CFA validation, authenticated envelope
-            # verification, nonce guard and local transaction ordering.
-            try:
-                receipt = self._owner._admit(
-                    grant._permit,
-                    host,
-                    {"amount": host.binding.amount},
-                    _check=(grant, ref),
-                )
-            except BaseException:
-                self._poison()
-                raise
-
-            if receipt is None:
-                return False
-
-            # Both local consumption and UNKNOWN precede all child I/O.
+        # The original admission transaction has already committed.
+        # Hold a new owner writer across the final check and dispatch.
+        with owner._locked() as db:
             decided = False
             try:
                 config = self._anchor_config
-                owner_config = self._owner._config
+                host = grant._permit.approval
                 binding = host.binding
+                durable._check_mode_schema(
+                    db, owner_config.mode, owner._read_epoch(db)
+                )
+                durable._check_pin(db, owner_config)
+                self._check_counter(db, self._epoch, self._highwater)
                 if (
                     type(receipt) is not durable.Receipt
                     or receipt.namespace != config.namespace
@@ -90,8 +76,21 @@ class AnchoredOwner(sealed.SealedOwner):
                         owner_config, host, binding.amount
                     )
                     or binding.epoch != self._epoch
+                    or owner._row(db, host) != (
+                        receipt.digest, binding.call_id, receipt.token_id,
+                        grant._permit.signed_token, "UNKNOWN",
+                    )
+                    or owner._store.stored_status(receipt.token_id) != "consumed"
                 ):
                     return False
+
+                durable._verify_anchor(
+                    owner_config, owner._paths["owner"].parent
+                )
+                with durable._connect(
+                    owner._paths["receiver"], readonly=True
+                ) as receiver:
+                    durable._check_identity(receiver, owner_config, "receiver")
 
                 allowed = anchor.claim(
                     config,
@@ -109,8 +108,8 @@ class AnchoredOwner(sealed.SealedOwner):
                 if allowed is not True:
                     return False
 
-                # The sole synthetic effect remains the original receiver.
-                self._owner._append(receipt)
+                # One authenticated ALLOW authorizes one physical invocation.
+                owner._insert_receipt(receipt)
                 decided = True
                 return True
             except anchor.AnchorError:

@@ -349,7 +349,8 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.namespace,
             self.generation,
             secrets.token_hex(32),
-            mode=durable.Mode.SEALED,
+            mode=durable.Mode.ANCHORED_SEALED,
+            anchor_config=self.config,
         )
         self.owner = AnchoredOwner.create(
             self.owner_config,
@@ -453,7 +454,7 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertIs(AnchoredOwner.execute, sealed.SealedOwner.execute)
         self.assertIs(AnchoredOwner._verify, sealed.SealedOwner._verify)
         self.assertIs(self.owner._owner._sealed_host, self.owner)
-        self.assertIs(self.owner._MODE, durable.Mode.SEALED)
+        self.assertIs(self.owner._MODE, durable.Mode.ANCHORED_SEALED)
 
     def test_reject_mismatched_or_overlapping_configuration(self):
         other = self.root / "other-local"
@@ -497,14 +498,14 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.states(), [("work-a", "ISSUED")])
         self.assertEqual(self.tombstones(), [])
 
-        original = self.owner._owner._append
+        original = self.owner._owner._insert_receipt
         observed = []
 
         def observe(receipt):
             observed.append(receipt.work_id)
             return original(receipt)
 
-        with patch.object(self.owner._owner, "_append", observe):
+        with patch.object(self.owner._owner, "_insert_receipt", observe):
             self.assertEqual(
                 await self.execute(grant, self.a), {"committed": True}
             )
@@ -552,7 +553,7 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
     async def test_receiver_rollback_does_not_reinvoke(self):
         grant = self.owner.issue(self.a, "synthetic A")
         snapshots = self.snapshot(("owner", "authority", "receiver"))
-        original = self.owner._owner._append
+        original = self.owner._owner._insert_receipt
         calls = []
         completed = []
 
@@ -562,7 +563,7 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
             completed.append(receipt.work_id)
             return result
 
-        with patch.object(self.owner._owner, "_append", observe):
+        with patch.object(self.owner._owner, "_insert_receipt", observe):
             self.assertEqual(
                 await self.execute(grant, self.a), {"committed": True}
             )
@@ -587,7 +588,7 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
         grant = self.owner.issue(self.a, "synthetic A")
         exchange = anchor._exchange
         completed = []
-        original_append = self.owner._owner._append
+        original_append = self.owner._owner._insert_receipt
         calls = []
 
         def observe(receipt):
@@ -605,7 +606,7 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
             completed.append((before, allowed, len(self.tombstones())))
             return b""
 
-        with patch.object(self.owner._owner, "_append", observe):
+        with patch.object(self.owner._owner, "_insert_receipt", observe):
             with patch.object(anchor, "_exchange", erase):
                 self.assertEqual(
                     await self.execute(grant, self.a),
@@ -645,8 +646,8 @@ class NativeAnchorTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.database.rename(saved)
         with patch.object(
             self.owner._owner,
-            "_append",
-            wraps=self.owner._owner._append,
+            "_insert_receipt",
+            wraps=self.owner._owner._insert_receipt,
         ) as append:
             self.assertEqual(
                 await self.execute(grant, self.a), {"committed": False}

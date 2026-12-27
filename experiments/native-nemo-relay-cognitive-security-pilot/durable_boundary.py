@@ -3,12 +3,15 @@
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
+from hashlib import sha256
 from hmac import compare_digest
+import json
 from pathlib import Path
 import sqlite3
 
 import authority
 import nemo_relay
+import work_anchor as anchor
 
 from authority import (
     SQLiteUsedTokenStore,
@@ -33,6 +36,7 @@ class Mode(Enum):
     PLAIN = "plain"
     SEALED = "sealed"
     RISK = "risk"
+    ANCHORED_SEALED = "anchored_sealed"
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,7 @@ class Config:
     generation: str
     secret: str = field(repr=False)
     mode: Mode = Mode.PLAIN
+    anchor_config: anchor.AnchorConfig | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -103,9 +108,67 @@ def _valid(approval):
     )
 
 
+_PIN_SCHEMA = (
+    "CREATE TABLE anchor_pin ("
+    "singleton INTEGER PRIMARY KEY CHECK(singleton=1), "
+    "pin TEXT NOT NULL) STRICT"
+)
+
+
+def _pin(config):
+    cfg = config.anchor_config
+    if type(cfg) is not anchor.AnchorConfig:
+        raise ValueError("exact anchor configuration required")
+    return json.dumps({
+        "domain": anchor.DOMAIN,
+        "version": anchor.VERSION,
+        "audience": cfg.audience,
+        "anchor_id": cfg.anchor_id,
+        "namespace": cfg.namespace,
+        "generation": cfg.generation,
+        "recipient": anchor.RECIPIENT,
+        "directory": str(cfg.directory),
+        "secret_fingerprint": sha256(
+            b"synthetic-durable-anchor-key-v1\x00" + cfg.secret
+        ).hexdigest(),
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _verify_anchor(config, root):
+    cfg = config.anchor_config
+    if (
+        type(cfg) is not anchor.AnchorConfig
+        or type(cfg.directory) is not type(Path())
+        or cfg.namespace != config.namespace
+        or cfg.generation != config.generation
+        or cfg.audience != anchor.AUDIENCE
+    ):
+        raise ValueError("incorrect anchor configuration")
+    anchor.verify(cfg)
+    retained = cfg.directory.resolve(strict=True)
+    if (
+        str(retained) != str(cfg.directory)
+        or root == retained
+        or root in retained.parents
+        or retained in root.parents
+    ):
+        raise ValueError("independent canonical directories required")
+
+
+def _check_pin(db, config):
+    if config.mode is Mode.ANCHORED_SEALED:
+        schema = db.execute(
+            "SELECT type,sql FROM sqlite_master WHERE lower(name)='anchor_pin'"
+        ).fetchall()
+        if schema != [("table", _PIN_SCHEMA)] or db.execute(
+            "SELECT singleton,pin FROM anchor_pin LIMIT 2"
+        ).fetchall() != [(1, _pin(config))]:
+            raise Conflict("invalid mandatory anchor pin")
+
+
 def _digest(config, approval, amount):
     b = approval.binding
-    return compute_payload_hash({
+    payload = {
         "namespace": config.namespace,
         "generation": config.generation,
         "work_id": approval.work_id,
@@ -116,13 +179,16 @@ def _digest(config, approval, amount):
         "call_id": b.call_id,
         "epoch": b.epoch,
         "args": {"amount": amount},
-    })
+    }
+    if config.mode is Mode.ANCHORED_SEALED:
+        payload["mandatory_anchor_v1"] = _pin(config)
+    return compute_payload_hash(payload)
 
 
 def _identity(config, role):
     # A configuration verifier using the existing CFA hash primitive.
     # The externally retained secret must have high entropy.
-    fingerprint = compute_payload_hash({
+    payload = {
         "purpose": "synthetic-durable-owner-v2",
         "namespace": config.namespace,
         "generation": config.generation,
@@ -130,7 +196,10 @@ def _identity(config, role):
         "mode": config.mode.value,
         "key_id": KEY_ID,
         "secret": config.secret,
-    })
+    }
+    if config.mode is Mode.ANCHORED_SEALED:
+        payload["mandatory_anchor_v1"] = _pin(config)
+    fingerprint = compute_payload_hash(payload)
     return (config.namespace, config.generation, role, config.mode.value, fingerprint)
 
 
@@ -170,14 +239,18 @@ _MODE_TABLES = {
     Mode.PLAIN: frozenset(),
     Mode.SEALED: frozenset(("sealed_counter", "sealed_envelope")),
     Mode.RISK: frozenset(_PROTECTED_COLUMNS),
+    Mode.ANCHORED_SEALED: frozenset((
+        "sealed_counter", "sealed_envelope", "anchor_pin",
+    )),
 }
+_PROTECTED_COLUMNS["anchor_pin"] = ("singleton", "pin")
 
 
 def _check_mode_schema(db, mode, epoch):
     required = _MODE_TABLES[mode]
     objects = db.execute(
         "SELECT name, type FROM sqlite_master WHERE lower(name) IN "
-        "('sealed_counter', 'sealed_envelope', 'risk_state')"
+        "('sealed_counter', 'sealed_envelope', 'risk_state', 'anchor_pin')"
     ).fetchall()
     if set(objects) != {(name, "table") for name in required}:
         raise Conflict("owner mode schema mismatch")
@@ -286,6 +359,10 @@ class Owner:
         root = config.directory.resolve(strict=True)
         if not root.is_dir():
             raise ValueError("expected an existing directory")
+        if config.mode is Mode.ANCHORED_SEALED:
+            _verify_anchor(config, root)
+        elif config.anchor_config is not None:
+            raise ValueError("anchor configuration requires anchored mode")
 
         self = object.__new__(cls)
         self._config = config
@@ -329,7 +406,8 @@ class Owner:
                     "singleton INTEGER PRIMARY KEY CHECK(singleton = 1), "
                     "namespace TEXT NOT NULL, generation TEXT NOT NULL, "
                     "role TEXT NOT NULL, mode TEXT NOT NULL "
-                    "CHECK(mode IN ('plain','sealed','risk')), fingerprint TEXT NOT NULL)"
+                    "CHECK(mode IN ('plain','sealed','risk','anchored_sealed')), "
+                    "fingerprint TEXT NOT NULL)"
                 )
                 db.execute(
                     "INSERT INTO durable_identity VALUES (1, ?, ?, ?, ?, ?)",
@@ -359,7 +437,14 @@ class Owner:
                     )
                     if initialize is not None:
                         initialize(db)
+                    if config.mode is Mode.ANCHORED_SEALED:
+                        db.execute(_PIN_SCHEMA)
+                        db.execute(
+                            "INSERT INTO anchor_pin VALUES (1,?)",
+                            (_pin(config),),
+                        )
                     _check_mode_schema(db, config.mode, self._read_epoch(db))
+                    _check_pin(db, config)
                 elif role == "receiver":
                     # The row itself is both the synthetic effect and receipt.
                     db.execute(
@@ -403,6 +488,7 @@ class Owner:
                 db.execute(probes[role])
                 if role == "owner":
                     _check_mode_schema(db, config.mode, self._read_epoch(db))
+                    _check_pin(db, config)
 
         return self
 
@@ -431,7 +517,15 @@ class Owner:
             _check_identity(db, self._config, "owner")
             return self._read_epoch(db)
 
+    def _require_active(self):
+        if (
+            self._config.mode is Mode.ANCHORED_SEALED
+            and getattr(self, "_sealed_host", None) is None
+        ):
+            raise Conflict("anchored owner is passive")
+
     def advance_epoch(self):
+        self._require_active()
         with self._locked() as db:
             current = self._read_epoch(db)
             if current == 9223372036854775807:
@@ -454,6 +548,7 @@ class Owner:
 
     def issue(self, approval):
         """Host-only approval. A reservation is permanent even on failure."""
+        self._require_active()
         if not _valid(approval):
             raise ValueError("invalid approval")
         b = approval.binding
@@ -515,6 +610,11 @@ class Owner:
 
     def revoke(self, permit):
         if (
+            self._config.mode is Mode.ANCHORED_SEALED
+            and getattr(self, "_sealed_host", None) is None
+        ):
+            return False
+        if (
             type(permit) is not Permit
             or type(permit.signed_token) is not str
             or not _valid(permit.approval)
@@ -533,6 +633,7 @@ class Owner:
             mode = self._config.mode
             try:
                 _check_mode_schema(db, mode, self._read_epoch(db))
+                _check_pin(db, self._config)
             except Conflict:
                 return None
             if mode is not Mode.PLAIN:
@@ -622,7 +723,25 @@ class Owner:
         # The owner transaction has committed before any receiver invocation.
         return receipt
 
-    def _append(self, receipt):
+    def _append(self, receipt, *, grant=None, host=None):
+        if self._config.mode is Mode.ANCHORED_SEALED:
+            from anchored_boundary import AnchoredOwner
+
+            live = getattr(self, "_sealed_host", None)
+            if (
+                type(live) is not AnchoredOwner
+                or live._owner is not self
+                or grant is None
+                or host is None
+            ):
+                return False
+            return AnchoredOwner._dispatch(live, receipt, grant, host)
+
+        self._insert_receipt(receipt)
+        return True
+
+    def _insert_receipt(self, receipt):
+        """Physical receiver operation. Only the fixed dispatch calls this."""
         with _connect(self._paths["receiver"]) as db:
             db.execute("BEGIN IMMEDIATE")
             _check_identity(db, self._config, "receiver")
@@ -655,8 +774,10 @@ class Owner:
         receipt = self._admit(permit, host, args)
         if receipt is None:
             return False
-        self._append(receipt)
-        return True
+        result = self._append(receipt)
+        if self._config.mode is Mode.ANCHORED_SEALED:
+            return result is True
+        return result is True or result is None
 
     async def execute(self, permit, host, args):
         """Host supplies permit and approval independently of Relay arguments."""
@@ -693,6 +814,7 @@ class Owner:
         with _connect(self._paths["owner"], readonly=True) as db:
             db.execute("BEGIN")
             _check_identity(db, self._config, "owner")
+            _check_pin(db, self._config)
             row = self._row(db, approval)
 
         if row is None:

@@ -160,6 +160,12 @@ class SealedOwner:
 
     @classmethod
     def create(cls, config, *, attempt_limit=MAX_ATTEMPTS):
+        if type(config) is durable.Config and config.mode is durable.Mode.ANCHORED_SEALED:
+            raise ValueError("use AnchoredOwner.create")
+        return cls._create(config, attempt_limit=attempt_limit)
+
+    @classmethod
+    def _create(cls, config, *, attempt_limit):
         if type(config) is not durable.Config or config.mode is not cls._MODE:
             raise ValueError("incorrect protected owner mode")
         if type(attempt_limit) is not int or not 1 <= attempt_limit <= MAX_ATTEMPTS:
@@ -434,19 +440,32 @@ class SealedOwner:
             if self._cipher is None or not self._known(grant, host):
                 return False
 
-            receipt = self._owner._admit(
-                grant._permit,
-                host,
-                {"amount": host.binding.amount},
-                _check=(grant, ref),
-            )
-            if receipt is None:
-                return False
+            anchored = self._owner._config.mode is durable.Mode.ANCHORED_SEALED
+            try:
+                receipt = self._owner._admit(
+                    grant._permit,
+                    host,
+                    {"amount": host.binding.amount},
+                    _check=(grant, ref),
+                )
+                if receipt is None:
+                    return False
 
-            # Original v4 receiver, after independent CFA consumption and
-            # committed UNKNOWN marker. Never compensate or retry here.
-            self._owner._append(receipt)
-            return True
+                # Both independent local commits precede receiver dispatch.
+                if anchored:
+                    result = self._owner._append(
+                        receipt, grant=grant, host=host
+                    )
+                    if type(result) is not bool:
+                        self._poison()
+                    return result is True
+                result = self._owner._append(receipt)
+                # Legacy observation wrappers can discard the return value.
+                return result is True or result is None
+            except BaseException:
+                if anchored:
+                    self._poison()
+                raise
 
     async def execute(self, grant, host, args):
         """Host supplies grant and approval. Relay receives only a reference."""
