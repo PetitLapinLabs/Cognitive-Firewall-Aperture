@@ -2,9 +2,9 @@
 
 A reproducible local experiment integrating native NVIDIA NeMo Relay middleware with the published Cognitive Firewall Aperture (CFA) authority implementation.
 
-The experiment checks whether authorization still holds when a tool reaches its final effect, including after argument rewriting, repeated execution, revocation, key rotation and signed risk observations.
+The experiment checks whether authorization still holds when a tool reaches its final effect, including after argument rewriting, repeated execution, revocation, key rotation, signed risk observations and selected local database restorations.
 
-The only effect is an SQLite `INSERT` into a temporary synthetic ledger. All amounts, notes, approvals and observations are synthetic. Execution requires no external service, model, provider, payment system or real funds.
+The only receiver effect is an SQLite `INSERT` into a temporary synthetic ledger. All amounts, notes, approvals, observations and authentication material are synthetic. Execution requires no external service, model, provider, payment system, real credentials, external data or real funds.
 
 ## Documentation
 
@@ -13,23 +13,37 @@ The only effect is an SQLite `INSERT` into a temporary synthetic ledger. All amo
 | [DURABLE.md](DURABLE.md) | Persistent work identity, admission, receiver receipts and passive recovery |
 | [SEALED.md](SEALED.md) | AES-256-GCM envelopes, durable nonce allocation and manual rotation |
 | [NONCE_HIGHWATER.md](NONCE_HIGHWATER.md) | Live-epoch nonce continuity, intercepted baseline regression and failure behavior |
+| [WORK_ANCHOR.md](WORK_ANCHOR.md) | Independently retained synthetic work admission, native rollback regressions and failure semantics |
 | [RISK.md](RISK.md) | Signed observations, freshness, bounded rotation and quarantine |
 | [BENCHMARK.md](BENCHMARK.md) | Published v9 five matched episodes per arm, independent reproduction and measurement limits |
 
 ## Final verification
 
-### Current suite — nonce high-water v2
+### Current suite — independently retained work admission
 
 Both runs used the same Windows x64, CPython 3.13.14 and native NVIDIA NeMo Relay 1.0.1 environment with the five locked native and supporting distributions.
+
+| Run | Unittest result | Suite duration |
+|---|---:|---:|
+| Author | 170/170 passed | 42.466 s |
+| Independent reproduction | 170/170 passed | 52.698 s |
+
+The independent reproduction was a separate run on the same Windows PC.
+
+The current suite adds 17 work-anchor tests to the previously published 153-test nonce high-water suite. It retains one native paired benchmark regression.
+
+These are complete suite measurements. No new five-episode benchmark measurement is reported. Differences between suite durations do not establish the overhead of the work-anchor sidecar or nonce high-water enforcement.
+
+### Historical nonce high-water v2 suite
+
+The previous 153-test baseline is preserved at immutable commit [`fba1ca482b856dd6b1dde2b264fad65250ed0355`](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/fba1ca482b856dd6b1dde2b264fad65250ed0355/experiments/native-nemo-relay-cognitive-security-pilot).
 
 | Run | Unittest result | Suite duration |
 |---|---:|---:|
 | Author | 153/153 passed | 21.404 s |
 | Independent reproduction | 153/153 passed | 43.360 s |
 
-The current suite adds 15 nonce high-water tests to the published 138-test baseline. It retains one native paired benchmark regression.
-
-The current results are complete suite measurements. No new five-episode benchmark measurement is reported. Differences between suite durations do not establish the overhead of the nonce high-water change.
+That suite added 15 nonce high-water tests to the published 138-test baseline. Its results remain historical complete suite measurements.
 
 ### Published v9 baseline
 
@@ -48,7 +62,7 @@ The published benchmark results and historical timings remain unchanged.
 
 ### Owner snapshot regression
 
-The focused regression was independently reproduced against unchanged published v9 implementation files in a separate disposable source copy.
+The focused nonce regression was independently reproduced against unchanged published v9 implementation files in a separate disposable source copy.
 
 | Run | Published v9 focused witness | Duration |
 |---|---|---:|
@@ -62,6 +76,18 @@ A nonce-only spy observes the same nonce on a second encryption attempt and inte
 The current implementation denies the second issuance before another cipher invocation or creation of a new authority token. No new physical effect occurs. The previously committed synthetic A remains the sole receiver row.
 
 See [NONCE_HIGHWATER.md](NONCE_HIGHWATER.md) for the precise invariant, expected assertion, reproduction procedure and limitations.
+
+### Work-anchor rollback regression
+
+The anchored fixture restores local owner and CFA authority databases from snapshots taken after issuance while retaining the original live owner and a separately provisioned anchor database.
+
+After the first native execution commits a synthetic receiver row, an exact reattempt encounters the retained work tombstone before a second receiver invocation. Independent physical inspection confirms that the original row remains.
+
+A separate receiver rollback case preserves the observation of the original physical effect. The retained anchor prevents another receiver invocation after restoration. The missing row is not reconstructed.
+
+A lost-response test deliberately erases the authenticated response in the trusted test host after the real child commits. The admission remains spent, the local work remains `UNKNOWN`, the wrapper closes and no receiver append occurs.
+
+See [WORK_ANCHOR.md](WORK_ANCHOR.md) for the ordering, trust assumptions, failure behavior and precise limits of these regressions.
 
 ## Reproduce on Windows x64
 
@@ -106,11 +132,17 @@ The offline installation uses only the local wheelhouse. The test suite and benc
 
 ### Run the complete current suite
 
-    .\.venv\Scripts\python.exe -B -m unittest -v test_relay_boundary test_durable_boundary test_sealed_boundary test_risk_boundary test_benchmark test_nonce_highwater
+    .\.venv\Scripts\python.exe -B -m unittest -v test_relay_boundary test_durable_boundary test_sealed_boundary test_risk_boundary test_benchmark test_nonce_highwater test_work_anchor
 
-The expected current result is 153 passing tests.
+The expected current result is **170 passing tests**.
 
 Run the suite in isolation because Relay registrations are process-global. `-B` suppresses Python bytecode writes.
+
+### Run the work-anchor tests separately
+
+    .\.venv\Scripts\python.exe -B -m unittest -v test_work_anchor
+
+The expected focused result is 17 passing tests. The fixture uses actual child Python processes, temporary synthetic SQLite stores and the existing native SDK installation.
 
 ### Run the benchmark separately
 
@@ -127,6 +159,8 @@ The experiment uses the native `nemo_relay.guardrails.register_tool_conditional_
 The initial conditional guard checks the proposed arguments before request rewriting. An interceptor can subsequently change those arguments, and execution middleware can invoke a continuation more than once.
 
 The application therefore checks each actual invocation inside the fixed effect callback. Plain execution validates the final typed amount. Sealed and risk execution validate the final opaque reference against host-held authority and the authenticated envelope.
+
+The explicit anchored wrapper additionally requires independently retained work admission after successful local admission and before receiver append.
 
 The host supplies the approval, fixed tool identity, call ID and signed permit independently of the proposed arguments. Tool arguments and execution context cannot establish authority.
 
@@ -183,6 +217,20 @@ Final admission checks counter agreement when it reaches the counter guard. Earl
 
 The invariant depends on continuity of the original trusted in-process state. Passive receipt reconciliation remains unchanged.
 
+## Independently retained work admission
+
+`AnchoredOwner` is an explicit host-only wrapper using the existing `SEALED` mode. Each claim launches a fixed local child process against a separately retained SQLite fixture store.
+
+The original final callback checks the exact reference, CFA authority, authenticated AES-GCM envelope and live nonce counter. Local authority consumption and the committed `UNKNOWN` marker precede the independent claim.
+
+The child commits a permanent `(namespace, work_id)` tombstone before acknowledging the first admission. A correlated, authenticated `ALLOW` is required before receiver append.
+
+Fresh child invocations retain the committed tombstones through the separate database. This does not provide owner restart recovery or sealed key recovery.
+
+The fixture depends on trusted wrapper selection and independent retention of the anchor. Ordinary `SealedOwner` construction and direct private API access remain possible outside that trust boundary. Mandatory anchored enforcement is a future stage. There is no `RiskOwner` integration.
+
+See [WORK_ANCHOR.md](WORK_ANCHOR.md) for the protocol, failure cases and limitations.
+
 ## Published v9 benchmark findings
 
 Across five matched episodes per arm, both published baseline runs produced the same counts.
@@ -203,7 +251,7 @@ The fixed policy continued to accept eligible grants until its scripted rotation
 
 The timing direction differed between runs. See [BENCHMARK.md](BENCHMARK.md) for the historical measurements and interpretation.
 
-These findings remain the published v9 baseline. The current 153-test results provide no new five-episode timing comparison or estimate of nonce high-water overhead.
+These findings remain the published v9 baseline. Neither the historical 153-test suite nor the current 170-test suite provides a new five-episode timing comparison or an estimate of nonce high-water or work-anchor overhead.
 
 ## Maintainer discussion
 
@@ -215,13 +263,15 @@ Peers can independently reproduce the rewrite and continuation controls, inspect
 
 ## Scope and limitations
 
-The experiment assumes trusted host code, retained configuration, current local SQLite files and a trusted clock. Protected admission additionally requires the original live host.
+The experiment assumes trusted host code, retained configuration, a trusted clock and local SQLite storage with the retention properties required by each fixture. Protected admission additionally requires the original live host.
 
 The nonce high-water check detects counter disagreement while the original live owner retains uninterrupted in-memory state. It provides no general rollback protection for owner work records, CFA lifecycle or replay state, or receiver records.
 
-There is no distributed commit, joint rollback protection, remote trust protocol, encryption-key restart recovery or secure-erasure guarantee. Host compromise, rollback of process memory and restoration of the host and databases together remain outside scope.
+The explicit anchored fixture covers selected local database restorations while its separately retained anchor remains intact. Its synthetic shared-secret protocol assumes trusted host and child code, protected database access and pinned configuration. It establishes no independent administrative or physical trust separation.
+
+There is no distributed commit, general exactly-once guarantee, joint rollback protection, remote trust protocol, encryption-key restart recovery or secure-erasure guarantee. Host compromise, rollback of process memory, anchor rollback and full-root restoration remain outside scope.
 
 The signed monitor is deterministic and synthetic. It does not perform machine-learning attack detection.
 
-The results establish bounded local behavior. They establish no NVIDIA vulnerability, new cipher, security certification, production readiness, economic advantage, payment capability, deployment or adoption.
+The results establish bounded local behavior. They establish no NVIDIA vulnerability, new cipher, security certification, production readiness, cloud or remote security guarantee, economic advantage, payment capability, deployment or adoption.
 
