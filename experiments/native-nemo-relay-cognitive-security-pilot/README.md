@@ -12,12 +12,30 @@ The only effect is an SQLite `INSERT` into a temporary synthetic ledger. All amo
 |---|---|
 | [DURABLE.md](DURABLE.md) | Persistent work identity, admission, receiver receipts and passive recovery |
 | [SEALED.md](SEALED.md) | AES-256-GCM envelopes, durable nonce allocation and manual rotation |
+| [NONCE_HIGHWATER.md](NONCE_HIGHWATER.md) | Live-epoch nonce continuity, intercepted baseline regression and failure behavior |
 | [RISK.md](RISK.md) | Signed observations, freshness, bounded rotation and quarantine |
-| [BENCHMARK.md](BENCHMARK.md) | Five matched episodes per arm, independent reproduction and measurement limits |
+| [BENCHMARK.md](BENCHMARK.md) | Published v9 five matched episodes per arm, independent reproduction and measurement limits |
 
 ## Final verification
 
-Both runs used Windows x64, CPython 3.13.14 and the five locked native and supporting distributions.
+### Current suite - nonce high-water v2
+
+Both runs used the same Windows x64, CPython 3.13.14 and native NVIDIA NeMo Relay 1.0.1 environment with the five locked native and supporting distributions.
+
+| Run | Unittest result | Suite duration |
+|---|---:|---:|
+| Author | 153/153 passed | 21.404 s |
+| Independent reproduction | 153/153 passed | 43.360 s |
+
+The current suite adds 15 nonce high-water tests to the published 138-test baseline. It retains one native paired benchmark regression.
+
+The current results are complete suite measurements. No new five-episode benchmark measurement is reported. Differences between suite durations do not establish the overhead of the nonce high-water change.
+
+### Published v9 baseline
+
+The original published experiment is preserved at immutable commit [`42b16fa5759434a1147b119277be8c960c3107d4`](https://github.com/PetitLapinLabs/Cognitive-Firewall-Aperture/tree/42b16fa5759434a1147b119277be8c960c3107d4/experiments/native-nemo-relay-cognitive-security-pilot) on the public branch `native-nemo-relay-cognitive-security-pilot`.
+
+Both baseline runs used Windows x64, CPython 3.13.14 and the five locked native and supporting distributions.
 
 | Run | Unittest result | Suite duration | Benchmark |
 |---|---:|---:|---|
@@ -26,9 +44,28 @@ Both runs used Windows x64, CPython 3.13.14 and the five locked native and suppo
 
 The independent reproduction was a separate run on the same Windows PC. All non-timing benchmark counts matched across runs. This establishes repeatability on that host, without establishing portability across machines or platforms.
 
+The published benchmark results and historical timings remain unchanged.
+
+### Owner snapshot regression
+
+The focused regression was independently reproduced against unchanged published v9 implementation files in a separate disposable source copy.
+
+| Run | Published v9 focused witness | Duration |
+|---|---|---:|
+| Author | One expected FAIL | 0.237 s |
+| Independent reproduction | One expected FAIL | 0.434 s |
+
+The witness restores only an earlier owner SQLite backup while retaining the original live cipher. The authority and receiver databases remain untouched.
+
+A nonce-only spy observes the same nonce on a second encryption attempt and intercepts that attempt before a second delegation to AES. No second encryption with the reused nonce occurs.
+
+The current implementation denies the second issuance before another cipher invocation or creation of a new authority token. No new physical effect occurs. The previously committed synthetic A remains the sole receiver row.
+
+See [NONCE_HIGHWATER.md](NONCE_HIGHWATER.md) for the precise invariant, expected assertion, reproduction procedure and limitations.
+
 ## Reproduce on Windows x64
 
-Run the following PowerShell commands from the repository root. Use a fresh virtual environment and check that each command succeeds before continuing. PowerShell activation is unnecessary.
+Run the following PowerShell commands from the experiment directory containing `requirements-win-py313.lock` and the test modules. Use a fresh virtual environment and check that each command succeeds before continuing. PowerShell activation is unnecessary.
 
 ### Create and check the environment
 
@@ -67,14 +104,21 @@ The offline installation uses only the local wheelhouse. The test suite and benc
 | `pycparser-3.12-py3-none-any.whl` | 62600 | `a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e` |
 | `pynacl-1.6.2-cp38-abi3-win_amd64.whl` | 239754 | `62985f233210dee6548c223301b6c25440852e13d59a8b81490203c3227c5ba0` |
 
-### Run the complete suite and benchmark
+### Run the complete current suite
 
-    .\.venv\Scripts\python.exe -B -m unittest -v test_relay_boundary test_durable_boundary test_sealed_boundary test_risk_boundary test_benchmark
-    .\.venv\Scripts\python.exe -B benchmark.py
+    .\.venv\Scripts\python.exe -B -m unittest -v test_relay_boundary test_durable_boundary test_sealed_boundary test_risk_boundary test_benchmark test_nonce_highwater
+
+The expected current result is 153 passing tests.
 
 Run the suite in isolation because Relay registrations are process-global. `-B` suppresses Python bytecode writes.
 
-`benchmark-result.json` preserves the exact author benchmark JSON. Compare deterministic cases and counts with a fresh run. Timing values vary.
+### Run the benchmark separately
+
+    .\.venv\Scripts\python.exe -B benchmark.py
+
+`benchmark-result.json` preserves the exact published v9 author benchmark JSON. Compare deterministic cases and counts with a fresh run. Timing values vary.
+
+The standalone benchmark command is separate from the current suite verification. The historical five-episode findings below belong to the published v9 baseline.
 
 ## Native integration
 
@@ -93,16 +137,16 @@ The initial fixture approves exactly `{"amount": 7}`. The test-only baseline ass
 | Scenario | Baseline physical rows | Guarded physical rows |
 |---|---:|---:|
 | Approved 7 rewritten to 8 | 1 containing 8 | 0 |
-| Exact approved execution | — | 1 containing 7 |
+| Exact approved execution | - | 1 containing 7 |
 | Sequential repeated `next_call` | 2 | 1 |
 | Concurrent `next_call` through `asyncio.gather` | 2 | 1 |
-| Initial rejection | — | 0 |
-| Revocation or epoch advancement before admission | — | 0 |
-| Expired or unissued genuine permit | — | 0 |
-| Invalid binding, signature, token or final arguments | — | 0 |
-| Replay after consumption | — | 1 total |
-| Two independently authorized call IDs | — | 2 total |
-| Erased acknowledgement after commit | — | 1 total |
+| Initial rejection | - | 0 |
+| Revocation or epoch advancement before admission | - | 0 |
+| Expired or unissued genuine permit | - | 0 |
+| Invalid binding, signature, token or final arguments | - | 0 |
+| Replay after consumption | - | 1 total |
+| Two independently authorized call IDs | - | 2 total |
+| Erased acknowledgement after commit | - | 1 total |
 
 Tests independently reopen SQLite in read-only mode to inspect physical effects. The initial rejection control also checks that rewriting and execution never begin.
 
@@ -127,9 +171,21 @@ The explicit issuance check matters because CFA validation alone can accept a ge
 
 The original owner retains its signing secret, epoch and call ID reservations in memory. The durable extension adds persistent occurrence reservations and explicit recovery semantics. In every mode, authority consumption and receiver insertion remain separate transactions.
 
-## Benchmark findings
+## Live-epoch nonce continuity
 
-Across five matched episodes per arm, both runs produced the same counts.
+The sealed owner retains an in-memory high-water value for the original live key and epoch. Every nonce reservation compares the durable counter with that value under the existing owner writer.
+
+A disagreement, failed reservation or ambiguous reservation outcome permanently closes the live cipher and clears retained grants before another cipher invocation. The owner does not automatically reopen or repair the counter.
+
+Ordinary attempt-cap exhaustion preserves the current key and existing grants. Further nonce allocation requires successful manual rotation to a fresh key and a verified new epoch with a zero counter.
+
+Final admission checks counter agreement when it reaches the counter guard. Earlier authority, risk or schema rejection can deny admission before that guard runs.
+
+The invariant depends on continuity of the original trusted in-process state. Passive receipt reconciliation remains unchanged.
+
+## Published v9 benchmark findings
+
+Across five matched episodes per arm, both published baseline runs produced the same counts.
 
 | Metric | Fixed | Adaptive |
 |---|---:|---:|
@@ -145,7 +201,9 @@ Both arms preserved receipts committed before the high observation.
 
 The fixed policy continued to accept eligible grants until its scripted rotation. The stale classification comes from synthetic scenario ground truth. The adaptive arm combines signed risk verification, fresh evidence, authenticated metadata and rotation. The comparison cannot isolate the effect of AES or establish actual attack prevention.
 
-The timing direction differed between runs. See [BENCHMARK.md](BENCHMARK.md) for measurements and interpretation.
+The timing direction differed between runs. See [BENCHMARK.md](BENCHMARK.md) for the historical measurements and interpretation.
+
+These findings remain the published v9 baseline. The current 153-test results provide no new five-episode timing comparison or estimate of nonce high-water overhead.
 
 ## Maintainer discussion
 
@@ -159,7 +217,11 @@ Peers can independently reproduce the rewrite and continuation controls, inspect
 
 The experiment assumes trusted host code, retained configuration, current local SQLite files and a trusted clock. Protected admission additionally requires the original live host.
 
-There is no distributed commit, joint rollback protection, remote trust protocol, encryption-key restart recovery or secure-erasure guarantee. The signed monitor is deterministic and synthetic. It does not perform machine-learning attack detection.
+The nonce high-water check detects counter disagreement while the original live owner retains uninterrupted in-memory state. It provides no general rollback protection for owner work records, CFA lifecycle or replay state, or receiver records.
 
-The results establish bounded local behavior. They establish no NVIDIA vulnerability, production readiness, economic advantage, payment capability, deployment or adoption.
+There is no distributed commit, joint rollback protection, remote trust protocol, encryption-key restart recovery or secure-erasure guarantee. Host compromise, rollback of process memory and restoration of the host and databases together remain outside scope.
+
+The signed monitor is deterministic and synthetic. It does not perform machine-learning attack detection.
+
+The results establish bounded local behavior. They establish no NVIDIA vulnerability, new cipher, security certification, production readiness, economic advantage, payment capability, deployment or adoption.
 

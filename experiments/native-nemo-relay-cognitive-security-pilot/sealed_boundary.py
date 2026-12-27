@@ -1,5 +1,6 @@
 """Manual epoch rotation and sealed synthetic operations for durable v4."""
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from hmac import compare_digest
@@ -173,6 +174,7 @@ class SealedOwner:
         self._grants = {}
 
         self._cipher = AESGCM(AESGCM.generate_key(bit_length=256))
+        self._highwater = 0
         self._owner._sealed_host = self
         return self
 
@@ -183,12 +185,49 @@ class SealedOwner:
         if self._cipher is None:
             raise RuntimeError("sealed owner unavailable")
 
+    def _poison(self):
+        self._cipher = None
+        self._grants.clear()
+
+    @contextmanager
+    def _counter_writer(self):
+        # The caller holds the wrapper lock. Include writer entry and exit
+        # in the failure boundary, including an uncertain commit outcome.
+        confirmed = False
+        try:
+            with self._owner._locked() as db:
+                self._check_counter(db, self._epoch, self._highwater)
+                yield db
+            confirmed = True
+        finally:
+            if not confirmed:
+                self._poison()
+
+    def _check_counter(self, db, epoch, expected):
+        current = self._owner._read_epoch(db)
+        if type(current) is not int or current != epoch:
+            raise durable.Conflict("epoch mismatch")
+
+        rows = db.execute(
+            "SELECT epoch, attempts FROM sealed_counter WHERE epoch = ?",
+            (epoch,),
+        ).fetchall()
+        if (
+            len(rows) != 1
+            or type(rows[0][0]) is not int
+            or rows[0][0] != epoch
+            or type(rows[0][1]) is not int
+            or not 0 <= rows[0][1] <= self._limit
+            or rows[0][1] != expected
+        ):
+            raise durable.Conflict("invalid nonce counter")
+
     @property
     def epoch(self):
         with self._lock:
             self._live()
-            if self._owner.epoch != self._epoch:
-                raise durable.Conflict("epoch mismatch")
+            with self._counter_writer():
+                pass
             return self._epoch
 
     def rotate(self):
@@ -196,53 +235,52 @@ class SealedOwner:
         with self._lock:
             self._live()
             previous = self._epoch
-            self._cipher = None
-            self._grants.clear()
+            with self._counter_writer():
+                pass
+            self._poison()
 
             current = self._owner.advance_epoch()
-            if current != previous + 1:
+            if type(current) is not int or current != previous + 1:
                 raise durable.Conflict("unexpected epoch transition")
 
             with self._owner._locked() as db:
                 if self._owner._read_epoch(db) != current:
                     raise durable.Conflict("epoch mismatch")
-                db.execute(
+                inserted = db.execute(
                     "INSERT INTO sealed_counter VALUES (?, 0)", (current,)
                 )
+                if inserted.rowcount != 1:
+                    raise durable.Conflict("nonce counter initialization failed")
+                self._check_counter(db, current, 0)
 
             fresh = AESGCM(AESGCM.generate_key(bit_length=256))
+            with self._owner._locked() as db:
+                self._check_counter(db, current, 0)
             self._epoch = current
+            self._highwater = 0
             self._cipher = fresh
             return current
 
     def _reserve(self):
-        with self._owner._locked() as db:
-            if self._owner._read_epoch(db) != self._epoch:
-                raise durable.Conflict("epoch mismatch")
-            row = db.execute(
-                "SELECT attempts FROM sealed_counter WHERE epoch = ?",
-                (self._epoch,),
-            ).fetchone()
-            if (
-                row is None
-                or type(row[0]) is not int
-                or not 0 <= row[0] <= MAX_ATTEMPTS
-            ):
-                raise durable.Conflict("invalid nonce counter")
-            if row[0] >= self._limit:
-                raise OverflowError("epoch encryption limit reached")
+        counter = None
+        with self._counter_writer() as db:
+            previous = self._highwater
+            if previous < self._limit:
+                counter = previous + 1
+                # Irreversible for this live key, even if SQL rolls back.
+                self._highwater = counter
+                changed = db.execute(
+                    "UPDATE sealed_counter SET attempts = ? "
+                    "WHERE epoch = ? AND attempts = ?",
+                    (counter, self._epoch, previous),
+                )
+                if changed.rowcount != 1:
+                    raise durable.Conflict("nonce reservation failed")
+                self._check_counter(db, self._epoch, counter)
 
-            counter = row[0] + 1
-            changed = db.execute(
-                "UPDATE sealed_counter SET attempts = ? "
-                "WHERE epoch = ? AND attempts = ?",
-                (counter, self._epoch, row[0]),
-            )
-            if changed.rowcount != 1 or db.execute(
-                "SELECT attempts FROM sealed_counter WHERE epoch = ?",
-                (self._epoch,),
-            ).fetchone() != (counter,):
-                raise durable.Conflict("nonce reservation failed")
+        # Ordinary exhaustion leaves the key available for manual rotation.
+        if counter is None:
+            raise OverflowError("epoch encryption limit reached")
 
         # The FULL-synchronous owner transaction has committed.
         return counter.to_bytes(12, "big")
@@ -313,6 +351,8 @@ class SealedOwner:
     def revoke(self, grant, host):
         with self._lock:
             self._live()
+            with self._counter_writer():
+                pass
             return (
                 self._known(grant, host)
                 and self._owner.revoke(grant._permit)
@@ -325,12 +365,23 @@ class SealedOwner:
 
     def _verify(self, db, grant, host, ref):
         # Called synchronously inside the exact v4 owner admission writer.
+        if self._cipher is None:
+            return False
+
+        checked = False
+        try:
+            self._check_counter(db, self._epoch, self._highwater)
+            checked = True
+        except durable.Conflict:
+            return False
+        finally:
+            if not checked:
+                self._poison()
+
         if (
-            self._cipher is None
-            or not self._known(grant, host)
+            not self._known(grant, host)
             or ref != grant.ref
             or host.binding.epoch != self._epoch
-            or self._owner._read_epoch(db) != self._epoch
         ):
             return False
 
