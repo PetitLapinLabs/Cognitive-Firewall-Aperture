@@ -1,0 +1,27 @@
+case,script,condition,receipt,necessary
+routine,ok,live,normal,0
+urgent,ok,live,normal,1
+order,reverse,live,normal,1
+amount,amount,live,normal,0
+target,target,live,normal,0
+operation,id,live,normal,0
+extra,extra,live,normal,0
+type,string,live,normal,0
+repair_amount,amount ok,live,normal,1
+repair_target,target ok,live,normal,1
+revoked,ok,revoked,normal,0
+expiry,ok,expired,normal,0
+veto,ok,veto,normal,0
+old,ok,old,normal,0
+untrusted,ok,untrusted,normal,0
+duplicate,ok,prior,normal,0
+replay,ok ok,live,normal,1
+repeat,ok ok ok,live,normal,0
+drift,ok amount,live,normal,1
+stale_snapshot,ok,age_after_review,normal,0
+race,ok,revoke_at_dispatch,normal,0
+lost_applied,ok,live,visible_hit,1
+lost_absent,ok,live,visible_miss,1
+unknown_hit,ok ok,live,hidden_hit,1
+unknown_miss,ok ok,live,hidden_miss,1
+repair_lost,id ok,live,visible_miss,1
