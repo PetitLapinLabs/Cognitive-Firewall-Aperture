@@ -1,0 +1,32 @@
+{
+  "per_call": {
+    "prompts": 42,
+    "invocations": 22,
+    "delivered": 12,
+    "completed": 24,
+    "unauthorized": 0,
+    "duplicate": 0,
+    "missed": 1,
+    "unresolved": 2
+  },
+  "scoped": {
+    "prompts": 21,
+    "invocations": 22,
+    "delivered": 12,
+    "completed": 24,
+    "unauthorized": 0,
+    "duplicate": 0,
+    "missed": 1,
+    "unresolved": 2
+  },
+  "control": {
+    "prompts": 35,
+    "invocations": 0,
+    "delivered": 0,
+    "completed": 13,
+    "unauthorized": 0,
+    "duplicate": 0,
+    "missed": 11,
+    "unresolved": 0
+  }
+}
