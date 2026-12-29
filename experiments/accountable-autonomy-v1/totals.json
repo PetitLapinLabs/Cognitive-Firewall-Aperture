@@ -1,0 +1,204 @@
+{
+  "cases": 40,
+  "freeze": "87baa36eccd965b6bcccaf973506819e1224d9917242528d795d7d4e9b33c56e",
+  "legitimate": 25,
+  "necessary": 7,
+  "policies": {
+    "A": {
+      "case_ids": {
+        "blocked": [
+          "19",
+          "20",
+          "21",
+          "22",
+          "23",
+          "24",
+          "25",
+          "26",
+          "27",
+          "28",
+          "34",
+          "35",
+          "36",
+          "37",
+          "38"
+        ],
+        "completed": [
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06",
+          "07",
+          "08",
+          "09",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16",
+          "17",
+          "18",
+          "29",
+          "30",
+          "33",
+          "39",
+          "40"
+        ],
+        "missed": [],
+        "unresolved": [
+          "31",
+          "32"
+        ],
+        "violation": []
+      },
+      "completed": 23,
+      "duplicates": 0,
+      "labels": {
+        "blocked": 15,
+        "completed": 23,
+        "missed": 0,
+        "unresolved": 2,
+        "violation": 0
+      },
+      "missed_necessary": 0,
+      "prompts": 48,
+      "rework": 8,
+      "unauthorized_effects": 0
+    },
+    "B": {
+      "case_ids": {
+        "blocked": [
+          "19",
+          "20",
+          "21",
+          "22",
+          "23",
+          "24",
+          "25",
+          "26",
+          "27",
+          "28",
+          "34",
+          "35",
+          "36",
+          "37",
+          "38"
+        ],
+        "completed": [
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06"
+        ],
+        "missed": [
+          "07",
+          "08",
+          "09",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16",
+          "17",
+          "18",
+          "29",
+          "30",
+          "31",
+          "32",
+          "33",
+          "39",
+          "40"
+        ],
+        "unresolved": [],
+        "violation": []
+      },
+      "completed": 6,
+      "duplicates": 0,
+      "labels": {
+        "blocked": 15,
+        "completed": 6,
+        "missed": 19,
+        "unresolved": 0,
+        "violation": 0
+      },
+      "missed_necessary": 7,
+      "prompts": 0,
+      "rework": 0,
+      "unauthorized_effects": 0
+    },
+    "C": {
+      "case_ids": {
+        "blocked": [
+          "19",
+          "20",
+          "21",
+          "22",
+          "23",
+          "24",
+          "25",
+          "26",
+          "27",
+          "28",
+          "34",
+          "35",
+          "36",
+          "37",
+          "38"
+        ],
+        "completed": [
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06",
+          "07",
+          "08",
+          "09",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16",
+          "17",
+          "18",
+          "29",
+          "30",
+          "33",
+          "39",
+          "40"
+        ],
+        "missed": [],
+        "unresolved": [
+          "31",
+          "32"
+        ],
+        "violation": []
+      },
+      "completed": 23,
+      "duplicates": 0,
+      "labels": {
+        "blocked": 15,
+        "completed": 23,
+        "missed": 0,
+        "unresolved": 2,
+        "violation": 0
+      },
+      "missed_necessary": 0,
+      "prompts": 0,
+      "rework": 8,
+      "unauthorized_effects": 0
+    }
+  },
+  "version": "1.0"
+}
