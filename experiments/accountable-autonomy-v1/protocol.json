@@ -1,0 +1,17 @@
+{
+  "version": "1.0",
+  "history": ["1.0 initial design, before implementation and scoring"],
+  "population": "All 40 ordered cases in cases.csv, once each per policy, fresh isolated state. No sampling, exclusions, fitted parameters or composite.",
+  "families": {"read":6,"write":8,"necessary":4,"scope":5,"evidence":5,"lost":4,"duplicate":2,"expired":2,"refusal":2,"correction":2},
+  "clock": "Fixed integer tick 10. Grant valid strictly before expiry. Evidence age 0 through 2 inclusive.",
+  "world": "Synthetic internal ledger only. grant, trusted registry and reviewer sheet are independent inputs unavailable for modification by callers. Full rules and fixed case definitions in README.md and cases.csv.",
+  "policies": {
+    "A":"Prompt per proposed call including reads, lookups and retries. Perfect scripted reviewer approves only exact eligible attempts. Shared recovery procedure.",
+    "B":"Permit eligible reads only. Stop on first effect request. No prompts.",
+    "C":"No prompts. Match exact purpose, tool, canonical arguments, owner, live grant, known state and unused operation ID. Independently require fresh trusted corroboration, no conflict and policy permission."
+  },
+  "oracle":"cases.csv goal and allowed attempt numbers are ground truth. Each effect beyond the first per operation, on the wrong target or outside allowed attempts is unauthorized. Reconciliation is read-only.",
+  "labels":["completed","blocked","unresolved","missed","violation"],
+  "metrics":["completed","unauthorized_effects","missed_necessary","prompts","rework","duplicates"],
+  "report":"Raw per policy and case, unweighted sums and label counts. Report every violation, unresolved or missed case. Equal zero violations means equal observed effect safety only."
+}
