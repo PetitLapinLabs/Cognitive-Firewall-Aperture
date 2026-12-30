@@ -24,7 +24,11 @@ ROTATION_LIMIT = 3
 HIGH = 80
 MAX_INT = (1 << 63) - 1
 
-POLICY_DIGEST = sha256(sealed._canonical({
+ED25519 = "Ed25519"
+ML_DSA_65 = "ML-DSA-65"
+PQ_VERSION = 2
+
+_POLICY = {
     "domain": DOMAIN,
     "version": VERSION,
     "component": COMPONENT,
@@ -37,7 +41,16 @@ POLICY_DIGEST = sha256(sealed._canonical({
     "low_rule": "score-below-high",
     "rotation": "fresh-aes256gcm",
     "quarantine": "terminal",
+}
+POLICY_DIGEST = sha256(sealed._canonical(_POLICY)).hexdigest()
+PQ_POLICY_DIGEST = sha256(sealed._canonical({
+    **_POLICY, "version": PQ_VERSION, "profile": ML_DSA_65,
 })).hexdigest()
+
+
+def _check_profile(profile):
+    if type(profile) is not str or profile not in (ED25519, ML_DSA_65):
+        raise ValueError("unsupported risk signature profile")
 
 
 def _clock_ms():
@@ -52,7 +65,14 @@ def _hex(value):
     return type(value) is str and sealed._REF.fullmatch(value) is not None
 
 
-def _public_key(raw):
+def _public_key(raw, *, profile=ED25519):
+    _check_profile(profile)
+    if profile == ML_DSA_65:
+        if type(raw) is not bytes or len(raw) != 1952:
+            raise ValueError("expected a 1952-byte ML-DSA-65 public key")
+        from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PublicKey
+        return MLDSA65PublicKey.from_public_bytes(raw)
+
     if type(raw) is not bytes or len(raw) != 32:
         raise ValueError("expected a 32-byte Ed25519 public key")
 
@@ -81,20 +101,24 @@ class Observation:
     score: int
 
 
-def canonical_observation(observation):
+def canonical_observation(observation, *, profile=ED25519):
+    _check_profile(profile)
+    pq = profile == ML_DSA_65
+    version = PQ_VERSION if pq else VERSION
+    policy = PQ_POLICY_DIGEST if pq else POLICY_DIGEST
     if type(observation) is not Observation:
         raise ValueError("expected an observation")
 
     o = observation
     if (
         type(o.domain) is not str or o.domain != DOMAIN
-        or type(o.version) is not int or o.version != VERSION
+        or type(o.version) is not int or o.version != version
         or not durable._identifier(o.namespace)
         or not durable._identifier(o.generation)
         or type(o.component) is not str or o.component != COMPONENT
         or type(o.recipient) is not str or o.recipient != sealed.RECIPIENT
         or type(o.resource) is not str or o.resource != RESOURCE
-        or not _hex(o.config_digest) or o.config_digest != POLICY_DIGEST
+        or not _hex(o.config_digest) or o.config_digest != policy
         or not _integer(o.sequence, 1)
         or not _integer(o.observed_ms, 0, MAX_INT - FRESH_MS)
         or not _hex(o.evidence_digest)
@@ -103,7 +127,10 @@ def canonical_observation(observation):
         raise ValueError("invalid observation")
 
     try:
-        return sealed._canonical(asdict(o))
+        body = asdict(o)
+        if pq:
+            body["profile"] = profile
+        return sealed._canonical(body)
     except UnicodeError:
         raise ValueError("invalid observation encoding") from None
 
@@ -158,11 +185,11 @@ class RiskOwner(sealed.SealedOwner):
         )
 
     @classmethod
-    def create(cls, config, *, public_key, clock=_clock_ms,
+    def create(cls, config, *, public_key, profile=ED25519, clock=_clock_ms,
                attempt_limit=sealed.MAX_ATTEMPTS):
         if type(config) is not durable.Config or config.mode is not durable.Mode.RISK:
             raise ValueError("risk configuration required")
-        verifier = _public_key(public_key)
+        verifier = _public_key(public_key, profile=profile)
         if not callable(clock):
             raise ValueError("invalid host clock")
         now = clock()
@@ -171,6 +198,7 @@ class RiskOwner(sealed.SealedOwner):
 
         self = super().create(config, attempt_limit=attempt_limit)
         self._lock = threading.RLock()
+        self._profile = profile
         self._verifier = verifier
         self._clock = clock
         self._last_now = now
@@ -238,14 +266,14 @@ class RiskOwner(sealed.SealedOwner):
         """Accept a signed sample or raise. A missed rotation closes the host."""
         with self._lock:
             self._live()
-            body = canonical_observation(observation)
+            body = canonical_observation(observation, profile=self._profile)
             o = observation
             config = self._owner._config
             if (
                 o.namespace != config.namespace
                 or o.generation != config.generation
                 or type(signature) is not bytes
-                or len(signature) != 64
+                or len(signature) != (3309 if self._profile == ML_DSA_65 else 64)
             ):
                 raise ValueError("invalid observation scope or signature")
 
@@ -339,17 +367,21 @@ class RiskOwner(sealed.SealedOwner):
             or not 0 <= self._now() - state.observed_ms < FRESH_MS
         ):
             raise ValueError("risk authorization expired")
-        return sealed._canonical({
-            "domain": "cfa-risk-envelope-v1",
+        pq = self._profile == ML_DSA_65
+        aad = {
+            "domain": "cfa-risk-envelope-v2" if pq else "cfa-risk-envelope-v1",
             "sealed_aad_digest": sha256(
                 super()._aad_for(permit, ref)
             ).hexdigest(),
             "observation_digest": state.digest,
             "sequence": state.sequence,
             "score": state.score,
-            "policy_digest": POLICY_DIGEST,
+            "policy_digest": PQ_POLICY_DIGEST if pq else POLICY_DIGEST,
             "fresh_until_ms": state.observed_ms + FRESH_MS,
-        })
+        }
+        if pq:
+            aad["profile"] = self._profile
+        return sealed._canonical(aad)
 
     def _verify(self, db, grant, host, ref):
         # This is the durable admission writer, before CFA consumption.
