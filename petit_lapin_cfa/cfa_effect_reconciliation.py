@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .cfa_atomic_dispatch import SyntheticDispatch, _SCHEMA, _canonical
-from .cfa_langchain_tool import _identifier
+from ._contracts import _identifier
 from .policy_activation import ActivationError
 
 _SEND = b'CFA-synthetic-committed-envelope-v1\x00'

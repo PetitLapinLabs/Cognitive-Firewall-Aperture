@@ -23,7 +23,7 @@ from types import MappingProxyType
 from typing import Iterable, Literal, Mapping, TypedDict
 
 from .cfa_effect_reconciliation import EffectDispatch, SyntheticReceiver, _MAX, _bounded
-from .cfa_langchain_tool import _identifier
+from ._contracts import _identifier
 from .policy_activation import ActivationError
 
 

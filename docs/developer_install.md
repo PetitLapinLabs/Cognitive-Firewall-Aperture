@@ -8,7 +8,7 @@ The installable distribution requires Python 3.11 or newer. Python 3.10 remains 
 
 The `Test` workflow in `.github/workflows/test.yml` retains the Python 3.10 and 3.11 legacy matrix. Both jobs run unittest discovery and all four existing demos without installing SDK dependencies. Only `test_offline_wheel_and_checkpoint_example` has a Python version gate. A regression check in each matrix job verifies that exactly this method is version-skipped on Python 3.10 and that no package contract method is statically skipped on Python 3.11. Existing SDK-dependent checks can still report missing dependencies in these legacy jobs. A successful legacy job alone does not establish package functionality.
 
-The separate `package-validation` job uses Python 3.13 and creates a fresh virtual environment under the runner's temporary directory, outside the checkout. It reads the pinned build requirements and direct runtime dependencies from `pyproject.toml` with `tomllib`, resolves their transitive dependencies through public PyPI and requires `pip check` to succeed. CFA itself stays out of the dependency environment so the wheel contract can reject competing package installations.
+The separate `package-validation` job uses Python 3.13 and creates a fresh virtual environment under the runner's temporary directory, outside the checkout. It reads the pinned build requirements and optional SDK pins from `pyproject.toml` with `tomllib`, resolves their transitive dependencies through public PyPI and requires `pip check` to succeed. CFA itself stays out of the dependency environment so the wheel contract can reject competing package installations.
 
 The job runs the full unittest suite with the real SDK dependencies, then runs the package contract suite separately. It requires exactly four executed tests with zero skips, failures, errors or expected failures. This includes the isolated wheel installation and synchronous checkpoint demonstration. Tracing is disabled and no service credentials are required.
 
@@ -16,15 +16,20 @@ The workflow configuration describes the intended checks. The repaired matrix an
 
 ## Source and wheel layout
 
-The eight implementation modules live under `petit_lapin_cfa/`. Edit the packaged implementations. The root compatibility shims preserve existing checkout imports and patch targets by referring to the same module objects. They are excluded from the wheel. Installed callers should use namespaced imports exclusively.
+The implementation modules live under `petit_lapin_cfa/`. Edit the packaged implementations. The root compatibility shims preserve existing checkout imports and patch targets by referring to the same module objects. They are excluded from the wheel. Installed callers should use namespaced imports exclusively.
 
 Explicit setuptools package selection avoids automatic discovery of unrelated top-level modules. The wheel contains the package and distribution metadata. Supply policy pack paths explicitly when constructing `PolicySnapshot`.
 
-Keep the original repository MIT `LICENSE` beside `pyproject.toml`. The contract copies that file unchanged into the temporary build source and checks the wheel's MIT expression, license declaration, license bytes and six exact direct dependency pins. The original license text was absent from the review material, so this change does not reconstruct it or supply a replacement copyright notice. If the checkout lacks `LICENSE`, copy the actual upstream file before building.
+Keep the original repository MIT `LICENSE` beside `pyproject.toml`. The contract copies that file unchanged into the temporary build source and checks the wheel's MIT expression, license declaration, license bytes and six exact pins conditional on the sdk extra. The original license text was absent from the review material, so this change does not reconstruct it or supply a replacement copyright notice. If the checkout lacks `LICENSE`, copy the actual upstream file before building.
 
 ## Normal installation
 
-Create a fresh virtual environment from the checkout root.
+Version 0.1.0a2 has no required runtime dependencies. Install the core with
+`python -m pip install .` for policy, synthetic dispatch, effect recovery and
+the local MCP boundary. Use explicit imports such as
+`from petit_lapin_cfa import AdvisoryFacts, EffectDispatch, SyntheticReceiver`.
+The native tools, graph nodes, checkpoint recovery and module demo need the
+`sdk` extra. Create a fresh virtual environment from the checkout root for the demo.
 
 ```sh
 python -m venv .venv
@@ -33,14 +38,14 @@ python -m venv .venv
 Activate it with `source .venv/bin/activate` on POSIX systems or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell.
 
 ```sh
-python -m pip install .
+python -m pip install ".[sdk]"
 python -m pip check
 python -I -m petit_lapin_cfa
 ```
 
 Use a clean environment without service credentials, external callbacks or enabled tracing for the demonstration. Normal installation allows pip to resolve the declared requirements and build dependencies. Complete dependency resolution has not been verified.
 
-For checkout development, use a separate fresh environment with `python -m pip install -e .` and run `python -m unittest discover -s tests -v` from the repository root. The offline wheel contract expects dependency directories that do not already contain an installed copy of CFA. Use the separate offline setup below for that contract if necessary.
+For checkout development, use a separate fresh environment with `python -m pip install -e ".[sdk]"` and run `python -m unittest discover -s tests -v` from the repository root. The offline wheel contract expects dependency directories that do not already contain an installed copy of CFA. Use the separate offline setup below for that contract if necessary.
 
 ## Offline synchronous wheel contract
 
@@ -53,6 +58,11 @@ python -m unittest discover -s tests -p test_cfa_package_contract.py -v
 ```
 
 The contract builds from a temporary source copy with `--no-index --no-deps --no-build-isolation`. It installs the resulting wheel with `--no-index --no-deps --target` into a new disposable directory. It does not reinstall CFA into the calling interpreter. Build and installation subprocesses disable pip configuration, caching and version checks. No dependency download is required once the environment is prepared.
+
+Before adding any SDK directories, the installed wheel runs in a fresh
+`-I -S -B` interpreter. It commits one synthetic draft, polls, reopens for
+one explicit resend and checks the stored acknowledgement on another reopen.
+The SDK-backed checkpoint demo runs in a separate child.
 
 Python isolated mode ignores `PYTHONPATH`. The parent therefore obtains resolved distribution locations from `importlib.metadata` for the six explicitly named, version-checked dependencies. It preserves their existing import precedence and passes only the deduplicated locations as JSON arguments. The runtime child uses `-I -S` to exclude environment-based import configuration and automatic site initialization. It adds the temporary wheel target and the selected SDK directories to its standard-library search path. It rejects checkout, working-directory and source-package entries and competing CFA packages in dependency roots. Source compatibility tests deliberately select the checkout as their import base in separate processes.
 
@@ -76,7 +86,7 @@ The existing demonstration supplies the inherited dispatch arguments and the `wo
 
 An acknowledgement records a synthetic local effect and grants no real authorization. Keep owner configuration, keys, storage paths and recovery controls outside agent inputs. Terminal resume alone does not establish interrupted recovery behavior or security guarantees.
 
-## Verified on Windows Python 3.13
+## Historical alpha 1 validation on Windows Python 3.13
 
 Before this packaging change, offline `pip wheel` failed metadata generation because setuptools found multiple top-level modules. The initial package built and installed a wheel, but its isolated consumer lacked the SDK import path (three contract tests passed, one failed). Independent GPT-6.3 Astra review corrected the consumer isolation and added license and dependency metadata checks.
 

@@ -40,7 +40,7 @@ The in-memory and SQLite stores in [`authority.py`](authority.py) share a transi
 
 ## Developer installation (research alpha)
 
-[Install and run the namespaced CFA package](docs/developer_install.md). The wheel installs only `petit_lapin_cfa` and preserves the original MIT license. Verified offline: 275 tests, 2,219 subtests, and one synthetic LangGraph effect recovered with the same receipt from a fresh installed wheel. No PyPI release, production authorization, or third-party deployment claimed.
+[Install and run the namespaced CFA package](docs/developer_install.md). The wheel installs only `petit_lapin_cfa` and preserves the original MIT license. Alpha 2 supports local synthetic effect recovery with the standard library. Install `.[sdk]` for native tools and graph checkpoints. No PyPI release, production authorization, or third-party deployment claimed.
 
 ## MCP effect boundary (local research alpha)
 

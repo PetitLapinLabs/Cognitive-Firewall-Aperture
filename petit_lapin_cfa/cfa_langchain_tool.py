@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from typing import Any, Literal
 
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ._contracts import AdvisoryFacts, _identifier, _NAME
 from .intent_classification import IntentClass
 from .policy_activation import Pin, PolicyStore
 from .policy_snapshot import PolicySnapshot
@@ -18,30 +18,7 @@ from .runtime_governance import RuntimeState
 
 _DOMAIN = b'CFA-langchain-advisory-v1\x00'
 _TOOL_NAME = 'cfa_advisory_preflight'
-_NAME = r'^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$'
 _State = Literal[tuple(state.value for state in RuntimeState)]
-
-
-def _identifier(value: str) -> str:
-    if type(value) is not str or re.fullmatch(_NAME, value) is None:
-        raise ValueError('Expected a 1–128 character ASCII identifier')
-    return value
-
-
-@dataclass(frozen=True, slots=True)
-class AdvisoryFacts:
-    actor_identity_ok: bool
-    approval_token_present: bool
-    solvency_ok: bool
-    reputation_tier: str
-
-    def __post_init__(self) -> None:
-        for flag in (self.actor_identity_ok, self.approval_token_present,
-                     self.solvency_ok):
-            if type(flag) is not bool:
-                raise TypeError('Advisory flags must be exact booleans')
-        _identifier(self.reputation_tier)
-
 
 class _StrictObject(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, frozen=True,

@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = 'petit_lapin_cfa'
-DIST_INFO = 'cognitive_firewall_aperture-0.1.0a1.dist-info'
+DIST_INFO = 'cognitive_firewall_aperture-0.1.0a2.dist-info'
 MODULES = (
     'intent_classification', 'runtime_governance', 'policy_snapshot',
     'policy_activation', 'cfa_langchain_tool', 'cfa_atomic_dispatch',
@@ -151,6 +151,60 @@ for name in modules[:4]:
         raise AssertionError(('Core alias identity', name))
 '''
 
+RECOVERY = r'''
+import time
+
+for name in ('langgraph', 'langchain_core', 'pydantic'):
+    if PathFinder.find_spec(name) is not None:
+        raise AssertionError(('Unexpected SDK availability', name))
+import petit_lapin_cfa as cfa
+check_origin(cfa, '__init__.py')
+for name in (*modules[:4], '_contracts', 'cfa_atomic_dispatch',
+             'cfa_effect_reconciliation', 'cfa_mcp_effect_boundary'):
+    check_origin(importlib.import_module(package_name + '.' + name), name + '.py')
+
+rule = dict(id='pilot', level='HARD', applies_in_states=['READ_ONLY'],
+            allowed_next_states=['TRANSACTION'], intent_classes=['DATA_ACCESS'],
+            violation_type='SYNTHETIC', required_action='REVIEW',
+            human_review_required=True, required_fields=[])
+pack = cwd / 'pack.json'
+pack.write_text(json.dumps(dict(pack='pilot', version=1, rules=[rule])), encoding='utf8')
+policy_key = b'offline-policy-fixture-' * 2
+expiry = int(time.time()) + 3600
+
+def reopen():
+    snapshot = cfa.PolicySnapshot([pack])
+    head = cfa.make_head(namespace='pilot', key=policy_key, snapshot=snapshot,
+                         epoch=1, previous_digest='0' * 64, previous_revision=None)
+    store = cfa.PolicyStore(cwd / 'sender.db', namespace='pilot', key=policy_key)
+    receiver = cfa.SyntheticReceiver(cwd / 'receiver.db', 'lab', 'instance-01',
+                                     b'offline-effect-fixture-' * 2)
+    owner = cfa.EffectDispatch(store, snapshot, head.pin, 'grant-01', 'owner',
+                               'a' * 64, cfa.AdvisoryFacts(True, True, True, 'NORMAL'),
+                               'Synthetic draft', expiry, 'work-01', receiver)
+    return owner, head
+
+owner, head = reopen()
+owner.store.create(snapshot=owner.snapshot, head=head)
+owner.receiver.provision(sender_path=cwd / 'sender.db')
+owner.provision()
+owner.issue()
+owner._append(text=owner.text)
+if owner.recover()['state'] != 'UNKNOWN':
+    raise AssertionError('Unexpected delivery on poll')
+ack = reopen()[0].recover(resend=True)
+if ack['state'] != 'ACKED' or not ack['receipt'] or reopen()[0].recover() != ack:
+    raise AssertionError('Unstable acknowledgement')
+body = json.loads(ack['receipt'])['body']
+if body['authorized'] is not False or body['outcome'] != 'synthetic_effect_recorded':
+    raise AssertionError('Unexpected synthetic receipt')
+with owner.receiver._connection(write=False) as db:
+    if db.execute('SELECT count(*) FROM synthetic_effect').fetchone() != (1,):
+        raise AssertionError('Expected one synthetic effect')
+check_aliases()
+'''
+
+
 EXPORTS = r'''
 package = importlib.import_module(package_name)
 check_origin(package, '__init__.py')
@@ -204,7 +258,7 @@ class PackageContractTests(unittest.TestCase):
             PIP_NO_INPUT='1', PIP_NO_CACHE_DIR='1',
         )
         result = subprocess.run(
-            [sys.executable, '-I', *args], cwd=cwd, env=env,
+            [sys.executable, '-I', '-B', *args], cwd=cwd, env=env,
             capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -259,9 +313,10 @@ check_aliases()
                             '.', cwd=source)
             wheel, = wheels.glob('*.whl')
             self.assertEqual(wheel.name,
-                             'cognitive_firewall_aperture-0.1.0a1-py3-none-any.whl')
+                             'cognitive_firewall_aperture-0.1.0a2-py3-none-any.whl')
             expected = {f'{PACKAGE}/{name}.py' for name in (*MODULES, '__init__', '__main__')}
-            expected.add(f'{PACKAGE}/cfa_mcp_effect_boundary.py')
+            expected.update(f'{PACKAGE}/{name}.py' for name in (
+                '_contracts', '_dispatch_sdk', 'cfa_mcp_effect_boundary'))
             with ZipFile(wheel) as archive:
                 names = archive.namelist()
                 self.assertEqual(len(names), len(set(names)))
@@ -270,7 +325,7 @@ check_aliases()
                 info = BytesParser(policy=default).parsebytes(
                     archive.read(f'{DIST_INFO}/METADATA'))
                 self.assertEqual(info['Name'], 'cognitive-firewall-aperture')
-                self.assertEqual(info['Version'], '0.1.0a1')
+                self.assertEqual(info['Version'], '0.1.0a2')
                 self.assertEqual(info['Requires-Python'], '>=3.11')
                 self.assertEqual(info['License-Expression'], 'MIT')
                 self.assertEqual(info.get_all('License-File', []), ['LICENSE'])
@@ -278,11 +333,14 @@ check_aliases()
                 self.assertTrue(license_bytes.strip())
                 self.assertEqual(archive.read(f'{DIST_INFO}/licenses/LICENSE'),
                                  license_bytes)
+                self.assertEqual(info.get_all('Provides-Extra'), ['sdk'])
                 self.assertCountEqual(info.get_all('Requires-Dist', []),
-                                      [f'{name}=={version}' for name, version in PINS.items()])
+                                      [f'{name}=={version}; extra == "sdk"'
+                                       for name, version in PINS.items()])
             target = root / 'installed'
             self.run_python('-m', 'pip', 'install', '--no-index', '--no-deps',
                             '--target', str(target), str(wheel), cwd=root)
+            self.run_contract(RECOVERY, base=target, cwd=root, wheel=True)
             roots = dependency_roots()
             boundary = r'''
 module = importlib.import_module(package_name + '.cfa_mcp_effect_boundary')

@@ -7,16 +7,16 @@ import json
 import re
 import time
 from dataclasses import asdict, dataclass
-from typing import Any, Literal
+from typing import Any, TYPE_CHECKING
 
-from langchain_core.tools import StructuredTool
-from langgraph.prebuilt import ToolNode
-from pydantic import Field, field_validator
-
-from .cfa_langchain_tool import AdvisoryFacts, _StrictObject, _identifier, _plain_input
+from ._contracts import AdvisoryFacts, _draft_text, _identifier
 from .policy_activation import ActivationError, Pin, PolicyStore
 from .policy_snapshot import AdvisoryEvaluation, PolicySnapshot, evaluate_advisory
 from .runtime_governance import GovernanceDecision, RuntimeState
+
+if TYPE_CHECKING:
+    from langchain_core.tools import StructuredTool
+    from langgraph.prebuilt import ToolNode
 
 _NAME = 'synthetic_draft_append'
 _DOMAIN = b'CFA-local-synthetic-draft-v2\x00'
@@ -64,77 +64,6 @@ def _digest(binding: str) -> str:
     return hashlib.sha256(_DOMAIN + binding.encode('ascii')).hexdigest()
 
 
-class _Draft(_StrictObject):
-    text: str = Field(min_length=1, max_length=256, pattern=r'^[ -~]+$')
-
-    @field_validator('text', mode='before')
-    @classmethod
-    def bounded(cls, value):
-        if (type(value) is not str or not 1 <= len(value) <= 256
-                or not value.strip() or re.fullmatch(r'[ -~]+', value) is None):
-            raise ValueError('Expected nonblank printable ASCII text')
-        return value
-
-
-class _Call(_StrictObject):
-    type: Literal['tool_call']
-    name: Literal['synthetic_draft_append']
-    id: str
-    args: _Draft
-
-    @field_validator('type', 'name', 'id', mode='before')
-    @classmethod
-    def identifier(cls, value):
-        return _identifier(value)
-
-    @field_validator('args', mode='before')
-    @classmethod
-    def plain(cls, value):
-        if type(value) is not dict:
-            raise ValueError('Expected plain tool arguments')
-        return value
-
-
-def _input(value, *, envelope=False):
-    value = _plain_input(value)
-    model = _Call if envelope and 'type' in value else _Draft
-    return model.model_validate(value).model_dump()
-
-
-class _Tool(StructuredTool):
-    @property
-    def tool_call_schema(self):
-        return _Draft
-
-    def invoke(self, input: Any, config=None, **kwargs):
-        return super().invoke(_input(input, envelope=True), config=config, **kwargs)
-
-    async def ainvoke(self, input: Any, config=None, **kwargs):
-        return await super().ainvoke(_input(input, envelope=True), config=config, **kwargs)
-
-    def run(self, tool_input, *args, tool_call_id=None, **kwargs):
-        if tool_call_id is not None:
-            _identifier(tool_call_id)
-        return super().run(_input(tool_input), *args, tool_call_id=tool_call_id, **kwargs)
-
-    async def arun(self, tool_input, *args, tool_call_id=None, **kwargs):
-        if tool_call_id is not None:
-            _identifier(tool_call_id)
-        return await super().arun(_input(tool_input), *args,
-                                  tool_call_id=tool_call_id, **kwargs)
-
-
-class _DraftNode(ToolNode):
-    """Validate the complete parsed batch before ToolNode starts any workers."""
-
-    def _parse_input(self, input):
-        calls, kind = super()._parse_input(input)
-        checked = [_Call.model_validate(_plain_input(c)).model_dump() for c in calls]
-        if len({c['id'] for c in checked}) != len(checked):
-            raise ValueError('Duplicate tool-call ID in batch')
-        return checked, kind
-
-
 @dataclass(frozen=True, slots=True)
 class SyntheticDispatch:
     """Trusted synthetic owner configuration. Never populate from graph state."""
@@ -158,7 +87,7 @@ class SyntheticDispatch:
         if (type(self.evidence_digest) is not str
                 or re.fullmatch(r'[0-9a-f]{64}', self.evidence_digest) is None):
             raise ValueError('Expected a lowercase SHA-256 evidence digest')
-        _input({'text': self.text})
+        _draft_text(self.text)
         if type(self.expires) is not int or not 0 < self.expires < 1 << 63:
             raise ValueError('Expected positive SQLite integer Unix seconds')
         if self.snapshot.revision != self.pin.revision:
@@ -282,7 +211,7 @@ class SyntheticDispatch:
                         receipt=self._receipt() if state == 'consumed' else None)
 
     def _append(self, *, text: str):
-        if _input({'text': text})['text'] != self.text:
+        if _draft_text(text) != self.text:
             raise ActivationError('Unexpected synthetic draft')
         expired = False
         with self.store._connection(write=True) as db:
@@ -303,9 +232,13 @@ class SyntheticDispatch:
         return self._receipt()
 
     def tool(self) -> StructuredTool:
+        from ._dispatch_sdk import _Draft, _Tool
+
         return _Tool.from_function(
             func=self._append, name=_NAME, args_schema=_Draft,
             description='Record one exact owner-approved synthetic local draft.')
 
     def node(self) -> ToolNode:
+        from ._dispatch_sdk import _DraftNode
+
         return _DraftNode([self.tool()], handle_tool_errors='Synthetic draft rejected.')

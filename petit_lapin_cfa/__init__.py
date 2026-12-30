@@ -7,8 +7,8 @@ from .runtime_governance import GovernanceDecision, RuntimeState, evaluate_runti
 from .policy_snapshot import AdvisoryEvaluation, PolicyError, PolicySnapshot, evaluate_advisory
 from .policy_activation import ActivationError, Head, Pin, PolicyStore, make_head
 
-_SDK_EXPORTS = {
-    'AdvisoryFacts': 'cfa_langchain_tool',
+_LAZY_EXPORTS = {
+    'AdvisoryFacts': '_contracts',
     'AdvisoryProposal': 'cfa_langchain_tool',
     'build_advisory_tool': 'cfa_langchain_tool',
     'SyntheticDispatch': 'cfa_atomic_dispatch',
@@ -23,15 +23,15 @@ __all__ = [
     'GovernanceDecision', 'RuntimeState', 'evaluate_runtime_governance',
     'AdvisoryEvaluation', 'PolicyError', 'PolicySnapshot', 'evaluate_advisory',
     'ActivationError', 'Head', 'Pin', 'PolicyStore', 'make_head',
-    *_SDK_EXPORTS,
+    *_LAZY_EXPORTS,
 ]
 
 
 def __getattr__(name: str):
     """Keep core source-checkout imports usable without the SDK installed."""
-    if name not in _SDK_EXPORTS:
+    if name not in _LAZY_EXPORTS:
         raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
-    module = import_module('.' + _SDK_EXPORTS[name], __name__)
+    module = import_module('.' + _LAZY_EXPORTS[name], __name__)
     value = getattr(module, name)
     globals()[name] = value
     return value
